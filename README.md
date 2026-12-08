@@ -29,12 +29,12 @@ Live-Vorschau (in der echten Bandfarbe) und Druckknopf:
 - **Kleine Zeile darunter:** bei QR-Code, Nummer und Text eine Unterzeile (Anteil an der Höhe einstellbar),
   fester Text oder Platzhalter wie `{info}` – dann pro Etikett in der Tabelle änderbar
 - **Schnellstart QR + Nr.:** QR links (¾ Höhe, Nummer klein darunter), große Nummer rechts
-- **Schnellstart Nummernschild:** große Nummer links mit angedockter Trennlinie, Text mit bis zu 3 Zeilen
+- **Schnellstart Nummernschild (24 mm × 100 mm):** große Nummer links mit angedockter Trennlinie, Text mit bis zu 3 Zeilen
   linksbündig (gleiche Schriftgröße, leere Zeilen entfallen), rechts optional Icon (Pfeil hoch/runter/links/rechts
   oder QR-Code) – ohne Icon reicht der Text bis an den Rand
 - **Element Icon:** Pfeile oder QR, fest oder pro Etikett aus der Tabellen-Spalte `{icon}`
 - **Standardschrift:** SRHHead(line) Regular wird automatisch gewählt, wenn installiert
-- **Oberfläche im RSJ-Design (hell)**
+- **Oberfläche im RSJ-Design** – hell und dunkel, umschaltbar oben rechts
 - **Schnellstart Transponder:** 24 mm, 37 mm, drei Zeilen zentriert und fett
 - **Serien:** fortlaufende Nummern oder eingefügte Liste, als bearbeitbare Liste unter der Vorschau –
   jeder Wert änderbar, jedes Etikett auf Wunsch komplett einzeln gestaltbar (Platzhalter `{n}`, `{datum}`)
