@@ -410,12 +410,14 @@ def render_icon(item: dict, h: int, value, warnings: list[str]) -> Image.Image:
     s = max(8, int(h * float(item.get("size_pct", 80)) / 100))
     img = _blank(s, s)
     d = ImageDraw.Draw(img)
-    shaft = max(2, int(s * 0.22))
-    head = int(s * 0.48)
-    c = s // 2
+    # Form in % der Pfeilhöhe (Standard = Variante D: Spitze 80, Länge 45, Stiel 36)
+    head_w = s * float(item.get("arrow_head_w", 80)) / 100
+    head = int(s * float(item.get("arrow_head_len", 45)) / 100)
+    shaft = max(2, int(s * float(item.get("arrow_shaft_w", 36)) / 100))
+    c = s / 2
     # Pfeil nach oben zeichnen, dann drehen
-    d.polygon([(c, 0), (s - 1, head), (0, head)], fill=0)
-    d.rectangle([c - shaft // 2, head - 1, c + (shaft - shaft // 2) - 1, s - 1], fill=0)
+    d.polygon([(c, 0), (c + head_w / 2, head), (c - head_w / 2, head)], fill=0)
+    d.rectangle([int(c - shaft / 2), head - 1, int(c - shaft / 2) + shaft - 1, s - 1], fill=0)
     rot = {"hoch": 0, "links": 90, "runter": 180, "rechts": 270}[kind]
     if rot:
         img = img.rotate(rot, fillcolor=255)

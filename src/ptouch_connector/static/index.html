@@ -492,7 +492,7 @@ const NEW = {
   qr: () => ({ type: "qr", data: "{n}", ecc: "M", size_pct: 100, valign: "center", caption: "", caption_pct: 25, caption_bold: false }),
   barcode: () => ({ type: "barcode", kind: "code128", data: "{n}", module_px: 2, show_text: true, size_pct: 100, valign: "center" }),
   spacer: () => ({ type: "spacer", width_mm: 5 }),
-  icon: () => ({ type: "icon", icon: "hoch", qr_data: "{qr}", size_pct: 80, position: "right" }),
+  icon: () => ({ type: "icon", icon: "hoch", qr_data: "{qr}", size_pct: 80, position: "right", arrow_head_w: 80, arrow_head_len: 45, arrow_shaft_w: 36 }),
 };
 const NAMES = { number: "Nummer", text: "Text", image: "Bild", symbol: "Symbol", qr: "QR-Code", barcode: "Barcode", spacer: "Abstand", icon: "Icon" };
 const ICONS = { number: "#", text: "T", image: "🖼", symbol: "★", qr: "▦", barcode: "║", spacer: "↔", icon: "↑" };
@@ -684,7 +684,10 @@ function itemHTML(it, i) {
     body = `<div class="row">${f.sel("_iconsel", "Icon", [...ICON_CHOICES, ["__ph", "aus Tabellen-Spalte {icon}"]])}</div>
       ${f.input("icon", "Wert (fest oder Platzhalter, z. B. {icon}) – leer = kein Icon, Text reicht dann bis zum Rand")}
       ${f.input("qr_data", "Inhalt bei QR-Code (z. B. {qr} oder {n})")}
-      <div class="row">${f.range("size_pct", "Größe", 30, 100, 1, " %")}</div>`;
+      <div class="row">${f.range("size_pct", "Größe", 30, 100, 1, " %")}</div>
+      <h3>Pfeilform (in % der Pfeilhöhe)</h3>
+      <div class="row">${f.range("arrow_head_w", "Spitze breit", 30, 100, 1, " %")}${f.range("arrow_head_len", "Spitze lang", 15, 70, 1, " %")}</div>
+      <div class="row">${f.range("arrow_shaft_w", "Stiel breit", 8, 60, 1, " %")}<button class="btn small" data-arrow-reset style="align-self:center">Standard (D)</button></div>`;
   }
   const pos = posOf(it);
   const posBlock = `<div class="row" style="align-items:center"><span class="lbl">Position</span>
@@ -788,6 +791,11 @@ function renderItems() {
     $$("[data-sym]", card).forEach(b => b.addEventListener("click", async () => { it.key = b.dataset.sym; it.emoji = ""; await updateSymbol(it); syncProp(it, ["key", "emoji", "src"]); renderItems(); changed(); }));
     const file = $("[data-file]", card);
     if (file) file.addEventListener("change", async () => { if (file.files[0]) { it.src = await fileToDataURL(file.files[0]); syncProp(it, ["src"]); renderItems(); changed(); } });
+    const ar = $("[data-arrow-reset]", card);
+    if (ar) ar.addEventListener("click", () => {
+      Object.assign(it, { arrow_head_w: 80, arrow_head_len: 45, arrow_shaft_w: 36 });
+      syncProp(it, ["arrow_head_w", "arrow_head_len", "arrow_shaft_w"]); renderItems(); changed();
+    });
     const qrn = $("[data-qrn]", card);
     if (qrn) qrn.addEventListener("click", () => { it.data = "{n}"; syncProp(it, ["data"]); ensureSeries(5); renderAll(); changed(); });
     const wifi = $("[data-wifi]", card);
