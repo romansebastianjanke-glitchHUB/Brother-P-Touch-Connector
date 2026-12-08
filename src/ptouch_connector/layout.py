@@ -178,8 +178,15 @@ def render_text(item: dict, h: int, value: str | None, warnings: list[str]) -> I
 
 def _render_text(item: dict, h: int, value: str | None, warnings: list[str]) -> Image.Image:
     text = substitute(str(item.get("text", "")), value).replace("\\n", "\n")
+    if item.get("skip_empty_lines"):
+        text = "\n".join(ln for ln in text.split("\n") if ln.strip())
     if not text.strip():
         return _blank(1, h)
+    # Schriftgröße so wählen, als hätte der Text immer `min_lines` Zeilen ->
+    # 1-, 2- und 3-zeilige Etiketten bekommen dieselbe Schriftgröße
+    min_lines = int(item.get("min_lines", 0) or 0)
+    n_lines = text.count("\n") + 1
+    measure_text = text + "\nÄg" * max(0, min_lines - n_lines)
     bold = bool(item.get("bold"))
     italic = bool(item.get("italic"))
     underline = bool(item.get("underline"))
@@ -192,7 +199,7 @@ def _render_text(item: dict, h: int, value: str | None, warnings: list[str]) -> 
         d = ImageDraw.Draw(Image.new("L", (1, 1)))
         sp = int(size * spacing_pct / 100)
         st = max(1, size // 22) if bold else 0
-        bb = d.multiline_textbbox((0, 0), text, font=f, spacing=sp, stroke_width=st)
+        bb = d.multiline_textbbox((0, 0), measure_text, font=f, spacing=sp, stroke_width=st)
         return f, sp, bb
 
     if item.get("size_mode") == "fixed":
@@ -213,6 +220,9 @@ def _render_text(item: dict, h: int, value: str | None, warnings: list[str]) -> 
                 hi = mid - 1
         f, sp, bb = best
     stroke = max(1, f.size // 22) if bold and hasattr(f, "size") else 0
+    if measure_text != text:  # tatsächliche Maße des echten Texts
+        bb = ImageDraw.Draw(Image.new("L", (1, 1))).multiline_textbbox(
+            (0, 0), text, font=f, spacing=sp, stroke_width=stroke)
     log = getattr(_LOCAL, "sizes", None)
     if log is not None and "_uid" in item and hasattr(f, "size"):
         uid = item["_uid"]
@@ -380,6 +390,40 @@ def render_with_caption(item: dict, h: int, value, warnings: list[str]) -> Image
     return img
 
 
+ICON_ALIASES = {"↑": "hoch", "up": "hoch", "oben": "hoch", "↓": "runter", "down": "runter", "unten": "runter",
+                "←": "links", "left": "links", "→": "rechts", "right": "rechts", "kein": "", "keins": "", "-": ""}
+
+
+def render_icon(item: dict, h: int, value, warnings: list[str]) -> Image.Image:
+    """Pfeil (hoch/runter/links/rechts) oder QR-Code; leer = Element entfällt ganz."""
+    kind = substitute(str(item.get("icon", "") or ""), value).strip().lower()
+    kind = ICON_ALIASES.get(kind, kind)
+    if not kind:
+        return _blank(1, h)
+    if kind == "qr" or kind.startswith("qr:"):
+        data = kind[3:].strip() if kind.startswith("qr:") else str(item.get("qr_data", "{qr}") or "{n}")
+        q = {"type": "qr", "data": data, "ecc": "M", "size_pct": item.get("size_pct", 100)}
+        return render_qr(q, h, value, warnings)
+    if kind not in ("hoch", "runter", "links", "rechts"):
+        warnings.append(f"Unbekanntes Icon „{kind}“ – möglich: hoch, runter, links, rechts, qr")
+        return _blank(1, h)
+    s = max(8, int(h * float(item.get("size_pct", 80)) / 100))
+    img = _blank(s, s)
+    d = ImageDraw.Draw(img)
+    shaft = max(2, int(s * 0.22))
+    head = int(s * 0.48)
+    c = s // 2
+    # Pfeil nach oben zeichnen, dann drehen
+    d.polygon([(c, 0), (s - 1, head), (0, head)], fill=0)
+    d.rectangle([c - shaft // 2, head - 1, c + (shaft - shaft // 2) - 1, s - 1], fill=0)
+    rot = {"hoch": 0, "links": 90, "runter": 180, "rechts": 270}[kind]
+    if rot:
+        img = img.rotate(rot, fillcolor=255)
+    canvas = _blank(s, h)
+    canvas.paste(img, (0, (h - s) // 2))
+    return canvas
+
+
 def render_item(item: dict, h: int, value: str | None, warnings: list[str]) -> Image.Image:
     """Ein Element rendern; Fehler werden zur Warnung, statt die ganze Vorschau zu blockieren."""
     try:
@@ -404,6 +448,8 @@ def _render_item(item: dict, h: int, value: str | None, warnings: list[str]) -> 
         img = render_image(item, h, warnings)
     elif t == "qr":
         img = render_qr(item, h, value, warnings)
+    elif t == "icon":
+        img = render_icon(item, h, value, warnings)
     elif t == "barcode":
         img = render_barcode(item, h, value, warnings)
     elif t == "spacer":
@@ -536,7 +582,16 @@ def _render_label_once(spec: dict, tape_mm: float, value: str | None,
 
     def strip(its):
         parts = [render_item(it, inner_h, value, warnings) for it in its]
-        return [(p, it) for p, it in zip(parts, its) if p.width > 1]
+        out = []
+        for p, it in zip(parts, its):
+            if p.width <= 1:
+                continue
+            if it.get("divider"):  # seitlichen Leerraum weg, damit die Linie direkt andockt
+                bbox = ImageChops.invert(p).getbbox()
+                if bbox:
+                    p = p.crop((bbox[0], 0, bbox[2], p.height))
+            out.append((p, it))
+        return out
 
     def join(parts):
         if not parts:
@@ -556,9 +611,10 @@ def _render_label_once(spec: dict, tape_mm: float, value: str | None,
     l_div = any(it.get("divider") for _, it in left)
     r_div = any(it.get("divider") for _, it in right)
     div_w = max([int(it.get("divider_px", 2)) for _, it in left + right if it.get("divider")] or [0])
-    # Abstand neben einer Trennlinie: auf beiden Seiten ein Elementabstand
-    l_gap = (2 * gap + div_w) if l_div else gap
-    r_gap = (2 * gap + div_w) if r_div else gap
+    # Trennlinie: dicht an der Nummer (divider_gap_mm), danach der normale Elementabstand
+    dgap = max(1, int(float(max([it.get("divider_gap_mm", 1.0) for _, it in left + right if it.get("divider")] or [1.0])) * MM))
+    l_gap = (dgap + div_w + gap) if l_div else gap
+    r_gap = (dgap + div_w + gap) if r_div else gap
 
     pad = int(float(spec.get("padding_mm", 1)) * MM) + fpx + (3 if fpx else 0)
     lw = lblk.width if lblk else 0
@@ -616,10 +672,10 @@ def _render_label_once(spec: dict, tape_mm: float, value: str | None,
         img.paste(mid, (mx, y0))
     # Trennlinien (über die ganze Bandhöhe)
     if l_div and lblk:
-        x = x_left_end + gap
+        x = x_left_end + dgap
         d.rectangle([x, 0, x + div_w - 1, h - 1], fill=0)
     if r_div and rblk:
-        x = x_right_start - gap - div_w
+        x = x_right_start - dgap - div_w
         d.rectangle([x, 0, x + div_w - 1, h - 1], fill=0)
 
     if fpx:

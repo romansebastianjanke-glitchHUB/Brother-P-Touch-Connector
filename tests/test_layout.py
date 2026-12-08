@@ -224,3 +224,24 @@ def test_number_with_caption_below():
     x0 = img.width // 2
     rows = [y for y in range(img.height) if any(img.getpixel((x, y)) == 0 for x in range(x0, img.width))]
     assert rows[0] < 25 and rows[-1] > 100
+
+
+def test_icon_empty_takes_no_space_and_text_lines():
+    base = {"length_mm": 0, "align": "left", "items": [
+        {"type": "number", "text": "{n}", "position": "left", "divider": True},
+        {"type": "text", "text": "{a}\n{b}\n{c}", "align": "left", "skip_empty_lines": True, "min_lines": 3},
+        {"type": "icon", "icon": "{icon}", "position": "right"}]}
+    def width(icon, b=""):
+        spec = dict(base, series={"mode": "on", "rows": [{"value": "01", "fields": {"a": "Kabel", "b": b, "c": "", "icon": icon}}]})
+        return layout.render_all(spec, 24)[0][0].width
+    assert width("hoch") > width("")       # Icon braucht Platz, ohne Icon nicht
+    assert width("qr") > width("")
+    w1 = width("", ""); w2 = width("", "kurz")
+    assert w1 == w2 or abs(w1 - w2) < 40  # gleiche Schriftgröße für 1 und 2 Zeilen
+
+
+def test_pick_default_font_prefers_regular():
+    from ptouch_connector.studio import pick_default_font
+    assert pick_default_font(["SRHHeadline Bd", "SRHHeadline Rg"]) == "SRHHeadline Rg"
+    assert pick_default_font(["SRHHead-Bold", "SRHHead-Regular"]) == "SRHHead-Regular"
+    assert pick_default_font(["Arial"]) == ""

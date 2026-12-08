@@ -52,12 +52,14 @@ class Studio:
             self.settings.update(json.loads(self.settings_file.read_text()))
         except Exception:  # noqa: BLE001
             pass
-        if self.settings.get("default_font") is None:
-            # beim ersten Start: SRHHeadline (fett) bevorzugen, falls installiert
-            fonts = list(layout.list_fonts())
-            srh = [f for f in fonts if "srhheadline" in f.lower().replace(" ", "")]
-            bold = [f for f in srh if f.lower().endswith(("bd", "bold"))]
-            self.settings["default_font"] = (bold or srh or [""])[0]
+        if self.settings.get("default_font") is None or not self.settings.get("font_v2"):
+            # Standard: SRHHead(line) Regular, falls installiert (früher automatisch die fette Variante)
+            self.settings["default_font"] = pick_default_font(list(layout.list_fonts()))
+            self.settings["font_v2"] = True
+            try:
+                self.settings_file.write_text(json.dumps(self.settings, indent=1))
+            except OSError:
+                pass
         # ".flip" glich einen inzwischen behobenen Spiegelfehler aus -> entfernen
         legacy = home / ".flip"
         if legacy.exists():
@@ -81,7 +83,7 @@ class Studio:
         default = self.settings.get("default_font") or ""
         if default:
             def fill(items):
-                return [dict(it, font=it.get("font") or default) if it.get("type") in ("text", "number", "barcode") else it
+                return [dict(it, font=it.get("font") or default) if it.get("type") in ("text", "number", "barcode", "qr") else it
                         for it in (items or [])]
             spec["items"] = fill(spec.get("items"))
             series = dict(spec.get("series") or {})
@@ -285,6 +287,21 @@ class Studio:
         if not self.templates.is_dir():
             return []
         return sorted(p.stem for p in self.templates.glob("*.json"))
+
+
+def pick_default_font(fonts: list) -> str:
+    """SRHHead/SRHHeadline in der Regular-Schnitt bevorzugen."""
+    srh = [f for f in fonts if f.lower().replace(" ", "").replace("-", "").startswith("srhhead")]
+    if not srh:
+        return ""
+    def score(name: str) -> int:
+        n = name.lower().replace("-", " ")
+        if any(w in n.split() or n.endswith(w) for w in ("rg", "regular", "reg", "book", "roman")):
+            return 0
+        if not any(w in n for w in ("bd", "bold", "black", "light", "lt", "it", "italic", "medium", "md", "semi", "thin")):
+            return 1
+        return 2
+    return sorted(srh, key=lambda f: (score(f), len(f)))[0]
 
 
 def _png(img) -> str:
