@@ -485,7 +485,7 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
 };
 const NEW = {
-  number: () => ({ type: "number", text: "{n}", caption: "", caption_pct: 25, caption_bold: false, position: "left", divider: false, divider_px: 2, divider_gap_mm: 1, font: "", bold: false, italic: false, underline: false, size_mode: "auto", size_pct: 100, size_px: 40, align: "center", line_spacing: 10, valign: "center" }),
+  number: () => ({ type: "number", text: "{n}", caption: "", caption_pct: 25, caption_bold: false, position: "left", divider: false, divider_px: 1, divider_gap_mm: 1, font: "", bold: false, italic: false, underline: false, size_mode: "auto", size_pct: 100, size_px: 40, align: "center", line_spacing: 10, valign: "center" }),
   text: () => ({ type: "text", text: "Text", caption: "", caption_pct: 25, caption_bold: false, font: "", size_mode: "auto", size_pct: 100, size_px: 40, bold: false, italic: false, underline: false, align: "center", line_spacing: 35, valign: "center" }),
   image: () => ({ type: "image", src: "", size_pct: 100, mode: "dither", threshold: 128, contrast: 0, invert: false, autocrop: true, rotate: 0, valign: "center" }),
   symbol: () => ({ type: "symbol", key: "blitz", emoji: "", src: "", size_pct: 85, mode: "threshold", threshold: 128, contrast: 0, invert: false, autocrop: true, rotate: 0, valign: "center" }),
@@ -1151,7 +1151,7 @@ $$("[data-quick]").forEach(b => b.addEventListener("click", () => {
   editing = null; scope = "all"; state.series.rows = [];
   if (q === "schild") {
     state.items = [
-      Object.assign(NEW.number(), { position: "left", divider: true, divider_px: 2, divider_gap_mm: 1, bold: false }),
+      Object.assign(NEW.number(), { position: "left", divider: true, divider_px: 1, divider_gap_mm: 1, bold: true, size_mode: "auto", size_pct: 50 }),
       Object.assign(NEW.text(), { text: "{zeile1}\n{zeile2}\n{zeile3}", align: "left", skip_empty_lines: true, min_lines: 3, line_spacing: 25, bold: false, position: "center" }),
       Object.assign(NEW.icon(), { icon: "{icon}", qr_data: "{qr}", position: "right" })];
     Object.assign(state, { tape: 24, length_mm: 100, align: "left", gap_mm: 2, padding_mm: 1.5, margin_mm: 2, frame: "none", invert: false });

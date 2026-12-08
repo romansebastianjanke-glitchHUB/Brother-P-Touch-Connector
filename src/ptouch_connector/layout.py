@@ -610,7 +610,7 @@ def _render_label_once(spec: dict, tape_mm: float, value: str | None,
     lblk, rblk = join(left), join(right)
     l_div = any(it.get("divider") for _, it in left)
     r_div = any(it.get("divider") for _, it in right)
-    div_w = max([int(it.get("divider_px", 2)) for _, it in left + right if it.get("divider")] or [0])
+    div_w = max([int(it.get("divider_px", 1)) for _, it in left + right if it.get("divider")] or [0])
     # Trennlinie: dicht an der Nummer (divider_gap_mm), danach der normale Elementabstand
     dgap = max(1, int(float(max([it.get("divider_gap_mm", 1.0) for _, it in left + right if it.get("divider")] or [1.0])) * MM))
     l_gap = (dgap + div_w + gap) if l_div else gap
