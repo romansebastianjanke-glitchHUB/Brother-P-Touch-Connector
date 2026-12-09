@@ -121,6 +121,7 @@ kbd { background: var(--field); border: 1px solid var(--line); border-radius: 4p
 .quick .mini { height: 28px; border-radius: 4px; background: #FFFFFF; border: 1px solid var(--muted); display: flex; align-items: center; gap: 4px; padding: 0 6px; color: #1C2B33; font-weight: 700; font-size: 12px; overflow: hidden; }
 .quick .mini i { display: inline-block; width: 1px; align-self: stretch; background: #1C2B33; }
 .quick .mini s { display: inline-block; width: 16px; height: 16px; border: 4px double #1C2B33; text-decoration: none; }
+.quick button.custom small::after { content: " · angepasst"; color: var(--accent-text); font-weight: 600; }
 .quick small { font-size: 13px; font-weight: 700; font-family: "Montserrat", sans-serif; }
 .adds { display: flex; flex-wrap: wrap; gap: 8px; }
 .adds .btn { font-size: 13px; padding: 6px 12px; }
@@ -260,6 +261,7 @@ kbd { background: var(--field); border: 1px solid var(--line); border-radius: 4p
         <button data-quick="qrinv"><span class="mini" style="gap:6px"><s></s><span style="font-size:15px">01</span></span><small>QR + Nr. (Liste)</small></button>
         <button data-quick="transponder"><span class="mini" style="font-size:7px;line-height:1.05;flex-direction:column;justify-content:center;display:flex">Room<br>2<br>C1.22</span><small>Transponder</small></button>
       </div>
+      <div class="row" id="quick-std" style="margin-top:8px"></div>
     </div>
     <h3>Elemente</h3>
     <div class="adds">
@@ -391,6 +393,8 @@ kbd { background: var(--field); border: 1px solid var(--line); border-radius: 4p
     </div>
     <div id="tpllist" style="display:flex;flex-direction:column;gap:6px"></div>
     <button class="btn" id="reset" style="align-self:flex-start">Neues leeres Etikett</button>
+    <h3>Eigene Standards</h3>
+    <div id="own-defaults" style="display:flex;flex-direction:column;gap:6px"></div>
   </section>
 </aside>
 
@@ -494,6 +498,22 @@ const NEW = {
   spacer: () => ({ type: "spacer", width_mm: 5 }),
   icon: () => ({ type: "icon", icon: "hoch", qr_data: "{qr}", size_pct: 80, position: "right", arrow_head_w: 80, arrow_head_len: 45, arrow_shaft_w: 36 }),
 };
+// eigene Standards je Element-Typ (Einstellungen, keine Inhalte) – vom Studio gespeichert
+const BASE_NEW = Object.assign({}, NEW);
+const DEFAULT_SKIP = new Set(["type", "text", "data", "src", "emoji", "key", "_id", "_uid", "caption", "qr_data", "icon"]);
+Object.keys(BASE_NEW).forEach(t => {
+  NEW[t] = () => Object.assign(BASE_NEW[t](), clone(((CFG && CFG.settings && CFG.settings.element_defaults) || {})[t] || {}));
+});
+function styleOf(it) { const o = {}; Object.keys(it).forEach(k => { if (!DEFAULT_SKIP.has(k)) o[k] = clone(it[k]); }); return o; }
+const QUICK_NAMES = { schild: "Nummernschild", qrnum: "QR-Nummer", qrinv: "QR + Nr. (Liste)", transponder: "Transponder", text: "Text" };
+const QUICK_LAYOUT_KEYS = ["tape", "length_mm", "align", "gap_mm", "padding_mm", "margin_mm", "frame", "frame_px", "invert", "cut", "copies", "separate_jobs"];
+// Schnellstart-Einstellungen: Layout, Elemente (ohne Zeilendaten), Serien-Aufbau
+function quickSnapshot() {
+  const o = { items: clone(state.items).map(it => { const c = clone(it); delete c._id; return c; }), layout: {}, series: {} };
+  QUICK_LAYOUT_KEYS.forEach(k => { o.layout[k] = clone(state[k]); });
+  ["columns", "uniform", "start", "end", "step", "digits"].forEach(k => { o.series[k] = clone(state.series[k]); });
+  return o;
+}
 const NAMES = { number: "Nummer", text: "Text", image: "Bild", symbol: "Symbol", qr: "QR-Code", barcode: "Barcode", spacer: "Abstand", icon: "Icon" };
 const ICONS = { number: "#", text: "T", image: "🖼", symbol: "★", qr: "▦", barcode: "║", spacer: "↔", icon: "↑" };
 const ICON_CHOICES = [["", "kein Icon"], ["hoch", "↑ Pfeil hoch"], ["runter", "↓ Pfeil runter"], ["links", "← Pfeil links"], ["rechts", "→ Pfeil rechts"], ["qr", "▦ QR-Code"]];
@@ -697,6 +717,7 @@ function itemHTML(it, i) {
   return `<div class="item ${i === selected ? "sel" : ""} ${i === openItem ? "open" : ""}" data-idx="${i}">
     <div class="item-head" data-toggle><span class="ic">${ICONS[it.type] || "?"}</span><b>${NAMES[it.type] || it.type}${summary(it)}</b>
       ${seriesOn() && scope !== "all" ? `<button class="btn ghost small" data-act="all" title="Dieses Element so wie hier auf alle Etiketten der Serie übertragen">⇉ alle</button>` : ""}
+      <button class="btn ghost small" data-act="std" title="Einstellungen dieses Elements (Schrift, Größe, Stil …) als Standard für neue ${NAMES[it.type] || "Elemente"}-Elemente">als Standard</button>
       <button class="btn ghost small" data-act="dup" title="duplizieren">⧉</button>
       <button class="btn ghost small" data-act="del" title="entfernen">✕</button></div>
     <div class="item-body">${body}</div></div>`;
@@ -772,6 +793,15 @@ function renderItems() {
     });
     $$("[data-act]", card).forEach(b => b.addEventListener("click", e => {
       e.stopPropagation(); const a = b.dataset.act;
+      if (a === "std") {
+        const name = NAMES[it.type] || it.type;
+        if (!confirm(`Einstellungen dieses Elements als Standard für neue „${name}“-Elemente speichern?\n\nInhalte (Text, QR-Inhalt …) werden nicht übernommen.`)) return;
+        saveSetting({ element_defaults: { [it.type]: styleOf(it) } }).then(() => {
+          showMessages([["ok", `Neuer Standard für „${name}“ gespeichert. Gilt für alle neu hinzugefügten ${name}-Elemente.`]], "print");
+          renderDefaults();
+        });
+        return;
+      }
       if (a === "all") {
         const n = applyToAll(it);
         showMessages([["ok", n ? `„${NAMES[it.type]}“ auf alle Etiketten übertragen.` : "Keine passenden Elemente auf anderen Etiketten gefunden."]], "print");
@@ -1147,7 +1177,7 @@ function syncGlobals() {
   $$("#tape-colors button").forEach(b => b.classList.toggle("on", b.dataset.c === (state.preview_tape || "auto")));
   $$("#ink-colors button").forEach(b => b.classList.toggle("on", b.dataset.c === (state.preview_ink || "auto")));
 }
-function renderAll() { syncGlobals(); renderItems(); renderSeries(); }
+function renderAll() { syncGlobals(); renderItems(); renderSeries(); renderQuickDefault(); }
 
 // ---------- Schnellstart ----------
 $$("[data-quick]").forEach(b => b.addEventListener("click", () => {
@@ -1192,8 +1222,53 @@ $$("[data-quick]").forEach(b => b.addEventListener("click", () => {
     state.items = [Object.assign(NEW.text(), { text: "Hallo" })];
     state.series.mode = "none"; editing = null; scope = "all";
   }
+  const own = ((CFG.settings && CFG.settings.quick_defaults) || {})[q];
+  if (own) {
+    state.items = (own.items || []).map(it => Object.assign(BASE_NEW[it.type] ? BASE_NEW[it.type]() : {}, clone(it)));
+    Object.assign(state, clone(own.layout || {}));
+    const sr = own.series || {}, oldCols = state.series.columns || [];
+    Object.assign(state.series, clone(sr));
+    // Zeilen behalten (z. B. Transponder-Daten); bei geändertem Nummernbereich neu erzeugen
+    const regen = ("start" in sr || "end" in sr || "digits" in sr) && (q === "schild" || q === "qrnum");
+    if (regen) state.series.rows = genValues(state.series).map(v => ({ value: v, fields: Object.fromEntries((state.series.columns || []).map(c => [c, ""])), items: null, on: true }));
+    else state.series.rows.forEach(r => { (state.series.columns || []).forEach(c => { if (!(c in (r.fields || {}))) { r.fields = r.fields || {}; r.fields[c] = ""; } }); });
+  }
+  state._quick = q;
   selected = openItem = 0; renderAll(); changed();
 }));
+function renderQuickDefault() {
+  const box = $("#quick-std"); if (!box) return;
+  const q = state && state._quick, own = (CFG.settings && CFG.settings.quick_defaults) || {};
+  $$("[data-quick]").forEach(b => b.classList.toggle("custom", !!own[b.dataset.quick]));
+  box.innerHTML = q ? `<button class="btn small soft" id="quick-save">Einstellungen als Standard für „${esc(QUICK_NAMES[q] || q)}“</button>
+    ${own[q] ? `<button class="btn small ghost" id="quick-reset">Werkseinstellung</button>` : ""}` : "";
+  const sv = $("#quick-save");
+  if (sv) sv.onclick = async () => {
+    if (!confirm(`Aktuelle Einstellungen (Elemente, Länge, Abstände, Serien-Aufbau) als neuen Standard für den Schnellstart „${QUICK_NAMES[q] || q}“ speichern?\n\nTabelleninhalte werden nicht gespeichert.`)) return;
+    await saveSetting({ quick_defaults: { [q]: quickSnapshot() } });
+    showMessages([["ok", `Schnellstart „${QUICK_NAMES[q] || q}“ startet ab jetzt mit diesen Einstellungen.`]], "print");
+    renderQuickDefault(); renderDefaults();
+  };
+  const rs = $("#quick-reset");
+  if (rs) rs.onclick = async () => {
+    if (!confirm(`Schnellstart „${QUICK_NAMES[q] || q}“ auf Werkseinstellung zurücksetzen?`)) return;
+    await saveSetting({ quick_defaults: { [q]: null } }); renderQuickDefault(); renderDefaults();
+  };
+}
+function renderDefaults() {
+  const box = $("#own-defaults"); if (!box) return;
+  const el = (CFG.settings && CFG.settings.element_defaults) || {}, qd = (CFG.settings && CFG.settings.quick_defaults) || {};
+  const rows = [...Object.keys(el).map(t => ["element", t, `Element „${NAMES[t] || t}“`]), ...Object.keys(qd).map(q => ["quick", q, `Schnellstart „${QUICK_NAMES[q] || q}“`])];
+  box.innerHTML = rows.length ? rows.map(([kind, k, label]) => `<div class="tpl"><span>${esc(label)}</span>
+    <button class="btn small ghost" data-def-reset="${kind}:${esc(k)}">Werkseinstellung</button></div>`).join("")
+    : `<div class="hint">Noch keine eigenen Standards. Bei einem Element oder Schnellstart auf „als Standard“ klicken.</div>`;
+  $$("[data-def-reset]", box).forEach(b => b.onclick = async () => {
+    const [kind, k] = b.dataset.defReset.split(":");
+    if (!confirm("Auf Werkseinstellung zurücksetzen?")) return;
+    await saveSetting(kind === "element" ? { element_defaults: { [k]: null } } : { quick_defaults: { [k]: null } });
+    renderDefaults(); renderQuickDefault(); renderItems();
+  });
+}
 
 // ---------- Vorschau ----------
 let timer = null, seq = 0;
@@ -1491,6 +1566,7 @@ applyTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light")
   for (const it of state.items) if (it.type === "symbol" && !it.src) await updateSymbol(it);
   const d = store.get("ptouch-studio-doc"); if (d) setDoc(d.name || null, !!d.dirty); else renderDoc();
   renderTemplates(CFG.templates);
+  renderDefaults(); renderQuickDefault();
   syncSettings();
   showStatus(CFG.status);
   if (!CFG.status.known) pollStatus();

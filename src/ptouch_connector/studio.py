@@ -71,6 +71,16 @@ class Studio:
             self.settings["mirror"] = bool(data["mirror"])
         if "default_font" in data:
             self.settings["default_font"] = str(data["default_font"] or "")
+        for key in ("element_defaults", "quick_defaults"):
+            # eigene Standards: {Typ/Schnellstart: {...}}; None entfernt einen Eintrag
+            if isinstance(data.get(key), dict):
+                cur = dict(self.settings.get(key) or {})
+                for k, v in data[key].items():
+                    if v is None:
+                        cur.pop(str(k), None)
+                    elif isinstance(v, dict):
+                        cur[str(k)] = v
+                self.settings[key] = cur
         if "length_offset_mm" in data:
             self.settings["length_offset_mm"] = max(-50.0, min(50.0, float(data["length_offset_mm"] or 0)))
         self.settings_file.write_text(json.dumps(self.settings, indent=1))
