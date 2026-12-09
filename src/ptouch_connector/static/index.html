@@ -64,7 +64,14 @@ header { position: sticky; top: 0; z-index: 20; display: flex; align-items: cent
 
 /* Grundlayout */
 main { display: grid; grid-template-columns: minmax(340px, 440px) minmax(0, 1fr); gap: 24px; padding: 24px; align-items: start; max-width: 1700px; margin: 0 auto; }
-@media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); padding: 16px; } .side { position: static !important; max-height: none !important; } }
+@media (max-width: 900px) {
+  /* Hochformat (iPad/iPhone): Vorschau + Drucken oben, dann Einstellungen, dann Serie */
+  main { display: flex; flex-direction: column; align-items: stretch; padding: 16px; gap: 16px; }
+  main > .stage-col { display: contents; }
+  main .hero, main .msgs, main .side, main .series { min-width: 0; max-width: 100%; }
+  .hero { order: 1; } .msgs { order: 2; } .side { order: 3; position: static !important; max-height: none !important; } .series { order: 4; }
+  .hero-foot { position: sticky; bottom: 0; background: var(--panel); z-index: 5; }
+}
 .side { position: sticky; top: 80px; max-height: calc(100vh - 104px); display: flex; flex-direction: column; background: var(--panel);
   border: 1px solid var(--line); border-radius: 20px; overflow: hidden; }
 .tabs { display: flex; gap: 4px; padding: 8px; background: var(--panel); border-bottom: 1px solid var(--line); overflow-x: auto; }
@@ -374,6 +381,8 @@ kbd { background: var(--field); border: 1px solid var(--line); border-radius: 4p
       <label class="field"><span class="lbl">gemessen (mm)</span><input type="number" id="cal-meas" step="0.5" placeholder="z. B. 92"></label>
       <button class="btn soft" id="cal-apply">Übernehmen</button>
     </div>
+    <h3>iPad &amp; andere Geräte</h3>
+    <div id="lan-box" style="display:flex;flex-direction:column;gap:8px"></div>
   </section>
 
   <!-- VERLAUF -->
@@ -1469,6 +1478,40 @@ function renderHistory() {
 $("#hist-q").addEventListener("input", renderHistory);
 $("#hist-reload").addEventListener("click", loadHistory);
 $$('#tabs [data-tab="verlauf"]').forEach(b => b.addEventListener("click", loadHistory));
+// ---------- iPad & andere Geräte (Netzwerk-Freigabe) ----------
+async function renderLan(info) {
+  const box = $("#lan-box"); if (!box) return;
+  if (!CFG.client_local) {
+    box.innerHTML = `<div class="hint">Du bist über das Netzwerk mit dem Studio auf dem Mac verbunden. Gedruckt wird über den Mac.</div>`;
+    return;
+  }
+  info = info || await api("/api/lan");
+  box.innerHTML = `<label class="toggle"><input type="checkbox" id="lan-on" ${info.enabled ? "checked" : ""}> Im Netzwerk freigeben</label>
+    ${info.enabled ? `
+      <div class="hint">Mit der iPad-Kamera den Code scannen oder die Adresse in Safari öffnen, dann den Zugangscode eingeben.
+        Der Mac muss an sein und das Studio laufen; im selben WLAN.</div>
+      <div class="row" style="align-items:center;gap:16px">
+        ${info.qr ? `<img src="${info.qr}" alt="QR-Code mit Adresse" style="width:132px;height:132px;border:1px solid var(--line);border-radius:12px;background:#FFFFFF">` : ""}
+        <div style="display:flex;flex-direction:column;gap:4px;min-width:0">
+          <span class="lbl">Zugangscode</span>
+          <b style="font:800 28px/36px Montserrat,sans-serif;letter-spacing:.2em">${esc(info.pin || "")}</b>
+          ${(info.urls || []).map(u => `<code style="word-break:break-all">${esc(u)}</code>`).join("")}
+        </div>
+      </div>
+      <div class="row"><button class="btn small" id="lan-newpin">Neuen Code erzeugen</button></div>
+      <div class="hint">Fragt macOS, ob Python eingehende Verbindungen annehmen darf: „Erlauben“. Neuer Code = alle Geräte müssen sich neu anmelden.</div>`
+    : `<div class="hint">Damit kannst du das Studio auf iPad oder iPhone im selben WLAN öffnen – geschützt mit Zugangscode. Gedruckt wird über diesen Mac.</div>`}`;
+  $("#lan-on").onchange = async e => {
+    const r = await api("/api/lan", { enabled: e.target.checked });
+    setTimeout(() => renderLan(), 900); renderLan(r);
+  };
+  const np = $("#lan-newpin");
+  if (np) np.onclick = async () => {
+    if (!confirm("Neuen Zugangscode erzeugen? Alle angemeldeten Geräte müssen sich neu anmelden.")) return;
+    renderLan(await api("/api/lan", { new_pin: true }));
+  };
+}
+
 $("#quit").addEventListener("click", async () => {
   if (!confirm("Etiketten-Studio beenden?")) return;
   await api("/api/quit", {}); document.body.innerHTML = `<div style="padding:60px;font-size:18px;text-align:center">Studio beendet – dieses Fenster kann geschlossen werden.</div>`;
@@ -1567,6 +1610,8 @@ applyTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light")
   const d = store.get("ptouch-studio-doc"); if (d) setDoc(d.name || null, !!d.dirty); else renderDoc();
   renderTemplates(CFG.templates);
   renderDefaults(); renderQuickDefault();
+  if (!CFG.client_local) $("#quit").hidden = true;
+  renderLan();
   syncSettings();
   showStatus(CFG.status);
   if (!CFG.status.known) pollStatus();

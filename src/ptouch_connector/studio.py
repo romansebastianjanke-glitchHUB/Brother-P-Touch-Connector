@@ -20,7 +20,14 @@ import time
 import traceback
 import webbrowser
 from concurrent.futures import Future
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import hashlib
+import hmac
+import os
+import secrets
+import socket
+import subprocess
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -65,6 +72,114 @@ class Studio:
         if legacy.exists():
             legacy.unlink()
             log("Alte Einstellung „.flip“ entfernt (Ausrichtung ist jetzt im Programm korrigiert).")
+
+    # --- Netzwerk-Freigabe (iPad & andere Geräte) --------------------------------
+
+    def lan_setup(self, port: int, handler_cls) -> None:
+        self.port = port
+        self.handler_cls = handler_cls
+        self.server = None
+        self.caffeinate = None
+        self.login_fail: dict = {}
+        if not self.settings.get("lan_pin"):
+            self.settings["lan_pin"] = f"{secrets.randbelow(10 ** 6):06d}"
+            self.settings["lan_salt"] = secrets.token_hex(8)
+            self._write_settings()
+
+    def _write_settings(self) -> None:
+        try:
+            self.settings_file.write_text(json.dumps(self.settings, indent=1))
+        except OSError:
+            pass
+
+    @property
+    def lan_enabled(self) -> bool:
+        return bool(self.settings.get("lan"))
+
+    def lan_token(self) -> str:
+        raw = f"{self.settings.get('lan_pin')}:{self.settings.get('lan_salt', '')}".encode()
+        return hashlib.sha256(raw).hexdigest()
+
+    def bind(self) -> None:
+        """Server (neu) starten: lokal nur 127.0.0.1, mit Freigabe auf allen Netzwerk-Adressen."""
+        host = "0.0.0.0" if self.lan_enabled else "127.0.0.1"
+        old = self.server
+        if old is not None:
+            old.shutdown()
+            old.server_close()
+        try:
+            self.server = ThreadingHTTPServer((host, self.port), self.handler_cls)
+        except OSError as e:
+            log(f"Netzwerk-Freigabe nicht möglich ({e}) – nur lokal.")
+            self.settings["lan"] = False
+            self.server = ThreadingHTTPServer(("127.0.0.1", self.port), self.handler_cls)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self._keep_awake(self.lan_enabled)
+        if self.lan_enabled:
+            log("Im Netzwerk freigegeben: " + "  ".join(self.lan_urls()))
+
+    def _keep_awake(self, on: bool) -> None:
+        # macOS: solange freigegeben, nicht in den Ruhezustand gehen (Bildschirm darf aus)
+        if on and self.caffeinate is None and sys.platform == "darwin":
+            try:
+                self.caffeinate = subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())])
+            except OSError:
+                self.caffeinate = None
+        elif not on and self.caffeinate is not None:
+            self.caffeinate.terminate()
+            self.caffeinate = None
+
+    def lan_urls(self) -> list:
+        urls = []
+        name = None
+        if sys.platform == "darwin":
+            try:
+                name = subprocess.run(["scutil", "--get", "LocalHostName"], capture_output=True,
+                                      text=True, timeout=3).stdout.strip()
+            except Exception:  # noqa: BLE001
+                name = None
+        name = name or socket.gethostname().split(".")[0]
+        if name:
+            urls.append(f"http://{name}.local:{self.port}/")
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.connect(("192.0.2.1", 9))  # sendet nichts, ermittelt nur die eigene Adresse
+            ip = s.getsockname()[0]
+            s.close()
+            if ip and not ip.startswith("127."):
+                urls.append(f"http://{ip}:{self.port}/")
+        except OSError:
+            pass
+        return urls
+
+    def lan_info(self, local: bool) -> dict:
+        info = {"enabled": self.lan_enabled, "client_local": local}
+        if local:
+            urls = self.lan_urls()
+            info.update({"urls": urls, "pin": self.settings.get("lan_pin")})
+            if urls:
+                import qrcode
+                qr = qrcode.QRCode(border=2, box_size=6)
+                qr.add_data(urls[-1] if len(urls) > 1 else urls[0])
+                qr.make(fit=True)
+                buf = io.BytesIO()
+                qr.make_image(fill_color="#1C2B33", back_color="white").save(buf, "PNG")
+                info["qr"] = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+        return info
+
+    def set_lan(self, enabled, new_pin: bool = False) -> None:
+        if new_pin:
+            self.settings["lan_pin"] = f"{secrets.randbelow(10 ** 6):06d}"
+            self.settings["lan_salt"] = secrets.token_hex(8)  # alte Anmeldungen werden ungültig
+        if enabled is not None:
+            changed = bool(enabled) != self.lan_enabled
+            self.settings["lan"] = bool(enabled)
+            self._write_settings()
+            if changed:
+                # nach der Antwort neu binden
+                threading.Timer(0.3, self.bind).start()
+        else:
+            self._write_settings()
 
     def save_settings(self, data: dict) -> dict:
         if "mirror" in data:
@@ -333,10 +448,54 @@ def _title(spec: dict, values: list) -> str:
     return title or "Etikett"
 
 
+LOGIN_PAGE = '<!doctype html><html lang="de"><head><meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1"><title>Etiketten-Studio</title>\n<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@700;800&family=Open+Sans:wght@400;600&display=swap" rel="stylesheet">\n<style>\nbody{margin:0;min-height:100vh;display:grid;place-items:center;background:#FFFFFF;color:#1C2B33;font:16px/26px "Open Sans",-apple-system,sans-serif}\n.card{background:#FFF2B2;border:1px solid #1C2B33;border-radius:20px;padding:32px;width:min(380px,90vw)}\nh1{font:800 28px/36px "Montserrat",sans-serif;margin:0 0 8px}\np{margin:0 0 16px;color:#49555C;font-size:13px;line-height:18px}\ninput{width:100%;box-sizing:border-box;font:700 28px/36px "Montserrat",sans-serif;letter-spacing:.3em;text-align:center;padding:8px 12px;border:1px solid #1C2B33;border-radius:12px;background:#FFFFFF}\nbutton{margin-top:16px;width:100%;font:700 16px/20px "Montserrat",sans-serif;background:#B4E600;color:#1C2B33;border:1px solid #1C2B33;border-radius:12px;padding:12px}\n.err{margin-top:12px;font-weight:600;min-height:20px}\n</style></head><body><form class="card" id="f">\n<h1>Etiketten-Studio</h1><p>Zugangscode eingeben. Er steht auf dem Mac im Studio unter Druck → iPad &amp; andere Geräte.</p>\n<input id="pin" inputmode="numeric" autocomplete="one-time-code" maxlength="6" autofocus>\n<button>Öffnen</button><div class="err" id="e"></div></form>\n<script>\ndocument.getElementById("f").onsubmit = async ev => {\n  ev.preventDefault();\n  const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pin: document.getElementById("pin").value.trim() }) });\n  const d = await r.json();\n  if (d.ok) location.href = "/"; else document.getElementById("e").textContent = d.error || "Falscher Code.";\n};\n</script></body></html>'
+
+
 def make_handler(studio: Studio):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):  # Zugriffe nicht protokollieren
             pass
+
+        def _local(self) -> bool:
+            return self.client_address[0] in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
+        def _authed(self) -> bool:
+            if self._local():
+                return True
+            if not studio.lan_enabled:
+                return False
+            c = SimpleCookie(self.headers.get("Cookie") or "").get("ptouch_auth")
+            return bool(c) and hmac.compare_digest(c.value, studio.lan_token())
+
+        def _html(self, html: str, code: int = 200):
+            body = html.encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _login(self, data: dict):
+            ip = self.client_address[0]
+            now = time.time()
+            fails = [t for t in studio.login_fail.get(ip, []) if now - t < 600]
+            if len(fails) >= 8:
+                return self._json({"ok": False, "error": "Zu viele Versuche – bitte 10 Minuten warten."}, 429)
+            if studio.lan_enabled and hmac.compare_digest(str(data.get("pin", "")), str(studio.settings.get("lan_pin"))):
+                studio.login_fail.pop(ip, None)
+                body = json.dumps({"ok": True}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Set-Cookie", f"ptouch_auth={studio.lan_token()}; Max-Age=31536000; Path=/; HttpOnly; SameSite=Lax")
+                self.end_headers()
+                self.wfile.write(body)
+                log(f"Gerät {ip} hat sich angemeldet.")
+                return None
+            fails.append(now)
+            studio.login_fail[ip] = fails
+            return self._json({"ok": False, "error": "Falscher Code."}, 403)
 
         def _json(self, data, code: int = 200):
             body = json.dumps(data, ensure_ascii=False).encode()
@@ -363,7 +522,13 @@ def make_handler(studio: Studio):
         def do_GET(self):
             u = urlparse(self.path)
             q = parse_qs(u.query)
+            if not self._authed():
+                if u.path.startswith("/api/"):
+                    return self._json({"error": "Zugangscode nötig"}, 401)
+                return self._html(LOGIN_PAGE, 200 if studio.lan_enabled else 403)
             try:
+                if u.path == "/api/lan":
+                    return self._json(studio.lan_info(self._local()))
                 if u.path in ("/", "/index.html"):
                     return self._file(STATIC / "index.html", "text/html; charset=utf-8")
                 if u.path == "/api/config":
@@ -375,6 +540,7 @@ def make_handler(studio: Studio):
                         "status": studio.status,
                         "templates": studio.list_templates(),
                         "defaults": layout.DEFAULT_SPEC,
+                        "client_local": self._local(),
                     })
                 if u.path == "/api/status":
                     if q.get("refresh"):
@@ -396,6 +562,15 @@ def make_handler(studio: Studio):
             u = urlparse(self.path)
             try:
                 data = self._body()
+                if u.path == "/api/login":
+                    return self._login(data)
+                if not self._authed():
+                    return self._json({"error": "Zugangscode nötig"}, 401)
+                if u.path in ("/api/quit", "/api/lan") and not self._local():
+                    return self._json({"error": "Nur direkt am Mac möglich."}, 403)
+                if u.path == "/api/lan":
+                    studio.set_lan(data.get("enabled"), bool(data.get("new_pin")))
+                    return self._json(studio.lan_info(True))
                 if u.path == "/api/preview":
                     return self._json(studio.preview(data))
                 if u.path == "/api/print":
@@ -414,6 +589,7 @@ def make_handler(studio: Studio):
                         p.unlink()
                     return self._json({"ok": True, "templates": studio.list_templates()})
                 if u.path == "/api/settings":
+                    data = {k: v for k, v in data.items() if not k.startswith("lan")}
                     return self._json(studio.save_settings(data))
                 if u.path == "/api/history/delete":
                     p = studio._history_path(str(data.get("id", "")))
@@ -440,10 +616,14 @@ def main(argv=None) -> None:
     args = ap.parse_args(argv)
 
     studio = Studio(Path(args.home).resolve())
+    studio.lan_setup(args.port, make_handler(studio))
     server = None
     for attempt in range(2):
         try:
-            server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(studio))
+            # Port prüfen; der eigentliche Server startet danach über studio.bind()
+            probe = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(studio))
+            probe.server_close()
+            server = True
             break
         except OSError:
             if attempt:
@@ -461,7 +641,7 @@ def main(argv=None) -> None:
     if server is None:
         sys.exit(f"Port {args.port} ist belegt – bitte das andere Studio-Fenster schließen und neu starten.")
     url = f"http://127.0.0.1:{args.port}/"
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    studio.bind()
     log(f"Etiketten-Studio läuft: {url}  (Verbindung: {studio.transport})")
     log("Zum Beenden dieses Fenster schließen oder im Studio auf „Beenden“ klicken.")
     if not args.no_browser:
@@ -472,7 +652,9 @@ def main(argv=None) -> None:
         studio.run_worker()
     except KeyboardInterrupt:
         pass
-    server.shutdown()
+    if studio.server is not None:
+        studio.server.shutdown()
+    studio._keep_awake(False)
     log("Studio beendet.")
 
 

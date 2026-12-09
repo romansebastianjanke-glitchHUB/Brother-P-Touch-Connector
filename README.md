@@ -51,6 +51,18 @@ Live-Vorschau (in der echten Bandfarbe) und Druckknopf:
 
 Das Terminal-Fenster muss offen bleiben, solange das Studio läuft.
 
+### Auf dem iPad (oder iPhone) nutzen
+
+Der Drucker hat kein WLAN – gedruckt wird immer über den Mac. Im Studio auf dem Mac:
+**Druck → iPad & andere Geräte → „Im Netzwerk freigeben“**. Dann den angezeigten QR-Code mit der
+iPad-Kamera scannen (oder die Adresse in Safari öffnen) und den 6-stelligen Zugangscode eingeben.
+
+- Mac und iPad müssen im selben WLAN sein; manche Firmen-WLANs blockieren Verbindungen zwischen Geräten.
+- Fragt macOS, ob Python eingehende Verbindungen annehmen darf: „Erlauben“.
+- Solange freigegeben, geht der Mac nicht in den Ruhezustand (Bildschirm darf aus).
+- „Beenden“ und die Freigabe selbst lassen sich nur am Mac bedienen. „Neuen Code erzeugen“ meldet alle Geräte ab.
+- Tipp: In Safari auf dem iPad „Teilen → Zum Home-Bildschirm“ – dann startet das Studio wie eine App.
+
 ## Am einfachsten: per Doppelklick (ohne Terminal-Kenntnisse)
 
 1. Auf der GitHub-Seite grüner Button **„Code“ → „Download ZIP“**, ZIP im Finder doppelklicken.
