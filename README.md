@@ -36,7 +36,7 @@ Live-Vorschau (in der echten Bandfarbe) und Druckknopf:
 - **Standardschrift:** SRHHead(line) Regular wird automatisch gewählt, wenn installiert
 - **Eigene Standards:** „als Standard“ an jedem Element (z. B. Schrift für neue Texte) und
   „Einstellungen als Standard für …“ beim Schnellstart; Übersicht und Werkseinstellung im Tab Vorlagen
-- **Oberfläche im RSJ-Design** – hell und dunkel, umschaltbar oben rechts
+- **Oberfläche im RSJ-Design** – standardmäßig dunkel, oben rechts auf hell umschaltbar
 - **Schnellstart Transponder:** 24 mm, 37 mm, drei Zeilen zentriert und fett
 - **Serien:** fortlaufende Nummern oder eingefügte Liste, als bearbeitbare Liste unter der Vorschau –
   jeder Wert änderbar, jedes Etikett auf Wunsch komplett einzeln gestaltbar (Platzhalter `{n}`, `{datum}`)
