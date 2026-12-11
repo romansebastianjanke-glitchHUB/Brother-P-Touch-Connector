@@ -34,6 +34,10 @@ Live-Vorschau (in der echten Bandfarbe) und Druckknopf:
   oder QR-Code) – ohne Icon reicht der Text bis an den Rand
 - **Element Icon:** Pfeile oder QR, fest oder pro Etikett aus der Tabellen-Spalte `{icon}`
 - **Standardschrift:** SRHHead(line) Regular wird automatisch gewählt, wenn installiert
+- **Serien bequem füllen:** im Tabellenkopf „+1↓“ (ab markierter Zeile hochzählen, führende Nullen bleiben) und
+  „=↓“ (Wert nach unten übernehmen); „pro Etikett“ an einem Element macht dessen Inhalt zur Tabellenspalte;
+  „Diese Gestaltung für alle übernehmen“ macht ein einzeln gestaltetes Etikett zur Vorlage
+- **Vorschau-Leiste:** Bandbreite, Länge und Bandfarbe (weiß, schwarz/weiße Schrift, rot, gelb, blau, grün) direkt wählen
 - **Eigene Standards:** „als Standard“ an jedem Element (z. B. Schrift für neue Texte) und
   „Einstellungen als Standard für …“ beim Schnellstart; Übersicht und Werkseinstellung im Tab Vorlagen
 - **Oberfläche im RSJ-Design** – standardmäßig dunkel, oben rechts auf hell umschaltbar

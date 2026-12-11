@@ -739,11 +739,19 @@ def render_all(spec: dict, tape_mm: float, only_selected: bool = False):
             fixed.append(out)
         tagged = fixed
 
-    images, warnings = [], []
+    images, warnings, shrink = [], [], []
     for r, its in zip(rows_sel, tagged):
         img, w = render_label(spec, tape_mm, row_context(r), its)
         images.append(img)
         for msg in w:
-            if msg not in warnings:
+            m = re.match(r"Inhalt auf (\d+) % verkleinert", msg)
+            if m:  # pro Etikett unterschiedlich -> unten zu einer Meldung zusammenfassen
+                shrink.append(int(m.group(1)))
+            elif msg not in warnings:
                 warnings.append(msg)
+    if shrink:
+        lo, hi = min(shrink), max(shrink)
+        pct = f"{lo} %" if lo == hi else f"{lo}–{hi} %"
+        n = f" bei {len(shrink)} von {len(images)} Etiketten" if len(images) > 1 else ""
+        warnings.insert(0, f"Inhalt verkleinert auf {pct}{n}, damit er auf {float(spec.get('length_mm', 0)):g} mm passt.")
     return images, warnings, [r["value"] for r in rows_sel], index

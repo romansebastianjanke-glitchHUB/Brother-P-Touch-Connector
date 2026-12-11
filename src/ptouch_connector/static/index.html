@@ -160,6 +160,14 @@ kbd { background: var(--field); border: 1px solid var(--line); border-radius: 4p
 /* Vorschau */
 .hero { background: var(--panel); border: 1px solid var(--line); border-radius: 20px; overflow: hidden; }
 .hero-top { display: flex; align-items: center; gap: 16px; padding: 16px 24px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.pvbar { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+.pv { display: flex; flex-direction: column; gap: 2px; }
+.pv select, .pv input { padding: 4px 8px; width: auto; min-width: 84px; font-size: 13px; }
+.pv input { width: 84px; }
+.pvcolors { display: flex; gap: 4px; }
+.pvcolors button { width: 28px; height: 28px; border-radius: 8px; border: 1px solid var(--line); cursor: pointer; font: 700 12px/1 "Montserrat", sans-serif; padding: 0; }
+.pvcolors button.on { outline: 2px solid var(--ink); outline-offset: 2px; }
+.pvcolors button.auto { width: auto; padding: 0 6px; background: var(--field); color: var(--ink); }
 .hero-top h2 { margin: 0; font-size: 20px; line-height: 28px; font-weight: 700; }
 .stage { position: relative; padding: 48px 24px; min-height: 240px; display: grid; place-items: center; overflow: auto; background: var(--bg); }
 .stage.busy .tape { opacity: .6; }
@@ -203,6 +211,8 @@ kbd { background: var(--field); border: 1px solid var(--line); border-radius: 4p
 .sfoot { display: flex; gap: 8px 16px; padding: 0 24px 16px; flex-wrap: wrap; }
 .colhead { display: flex; align-items: center; gap: 4px; }
 .colhead code { font-size: 11px; }
+.colhead { flex-wrap: wrap; }
+.fillb { padding: 0 4px !important; font-size: 11px !important; line-height: 16px !important; letter-spacing: 0; text-transform: none; }
 
 /* Anordnung */
 .arrange { display: grid; grid-template-columns: 1fr 1.6fr 1fr; gap: 8px; padding: 16px 24px; border-top: 1px solid var(--line); }
@@ -412,6 +422,11 @@ kbd { background: var(--field); border: 1px solid var(--line); border-radius: 4p
     <div class="hero-top">
       <h2 id="preview-title">Vorschau</h2>
       <span class="grow"></span>
+      <div class="pvbar">
+        <label class="pv"><span class="lbl">Band</span><select id="pv-tape"></select></label>
+        <label class="pv"><span class="lbl">Länge (mm)</span><input type="number" id="pv-len" min="0" max="1000" step="1" placeholder="auto"></label>
+        <div class="pv"><span class="lbl">Bandfarbe</span><div class="pvcolors" id="pv-colors"></div></div>
+      </div>
       <div class="seg" id="zoom">
         <button data-z="fit" class="on">Einpassen</button><button data-z="0.53">Echtgröße</button><button data-z="2">2×</button><button data-z="4">4×</button>
       </div>
@@ -587,9 +602,55 @@ function applyToAll(it) {
   [state.items, ...customRows().map(r => r.items)].forEach(list => {
     if (list === items()) return;
     const t = list.find(x => x._id === it._id && x.type === it.type);
-    if (t) { Object.keys(it).forEach(k => { if (k !== "_id") t[k] = clone(it[k]); }); n++; }
+    if (t) { Object.keys(it).forEach(k => { if (k !== "_id") t[k] = clone(it[k]); }); }
+    else { list.push(clone(it)); normalize(list); }  // fehlt dort -> hinzufügen
+    n++;
   });
   return n;
+}
+// komplette Gestaltung des bearbeiteten Etiketts wird die Vorlage für alle
+function designForAll() {
+  const src = clone(items());
+  if (!confirm("Diese Gestaltung als Vorlage für ALLE Etiketten der Serie übernehmen?\n\nEinzeln gestaltete Etiketten werden dabei zurückgesetzt.")) return;
+  state.items = src; ensureIds(state.items);
+  state.series.rows.forEach(r => { r.items = null; });
+  setScope("all");
+  showMessages([["ok", "Gestaltung gilt jetzt für alle Etiketten."]], "print");
+}
+// Werte fortführen: Zahl am Ende hochzählen (führende Nullen bleiben)
+function stepValue(v, k) {
+  const m = /^(.*?)(\d+)(\D*)$/.exec(String(v ?? ""));
+  if (!m) return v;
+  const num = String(+m[2] + k);
+  return m[1] + num.padStart(m[2].length, "0") + m[3];
+}
+function fillColumn(col, mode) {
+  const rows = state.series.rows, start = Math.min(Math.max(0, showIdx), rows.length - 1);
+  const get = r => col === "n" ? r.value : (r.fields || {})[col];
+  const set = (r, v) => { if (col === "n") r.value = v; else { r.fields = r.fields || {}; r.fields[col] = v; } };
+  const base = get(rows[start]);
+  if (base === undefined || base === "") return showMessages([["warn", `Zeile ${start + 1} ist in dieser Spalte leer – erst einen Startwert eintragen.`]], "print");
+  for (let i = start + 1; i < rows.length; i++) set(rows[i], mode === "inc" ? stepValue(base, i - start) : base);
+  renderSeries(); changed();
+  showMessages([["ok", mode === "inc" ? `Ab Zeile ${start + 1} hochgezählt: ${base} … ${get(rows[rows.length - 1])}` : `„${base}“ ab Zeile ${start + 1} nach unten übernommen.`]], "print");
+}
+// Inhalt eines Elements zu einer eigenen Tabellenspalte machen
+const CONTENT_FIELD = { text: "text", number: "text", qr: "data", barcode: "data", icon: "icon" };
+const COL_BASE = { text: "text", number: "nummer", qr: "qr", barcode: "code", icon: "icon" };
+function perLabel(it) {
+  const field = CONTENT_FIELD[it.type]; if (!field) return;
+  const cur = String(it[field] ?? "");
+  const only = /^\{([^{}]+)\}$/.exec(cur.trim());
+  if (only) return showMessages([["ok", `Schon pro Etikett: Spalte {${only[1]}} in der Tabelle.`]], "print");
+  const cs = state.series.columns = state.series.columns || [];
+  let name = COL_BASE[it.type], k = 2;
+  while (cs.includes(name)) name = COL_BASE[it.type] + k++;
+  cs.push(name);
+  const sub = (txt, r) => txt.replace(/\{([^{}]+)\}/g, (m, key) => key === "n" ? r.value : ((r.fields || {})[key] ?? m));
+  state.series.rows.forEach(r => { r.fields = r.fields || {}; r.fields[name] = sub(cur, r); });
+  it[field] = `{${name}}`; syncProp(it, [field]);
+  renderAll(); changed();
+  showMessages([["ok", `Neue Spalte {${name}} – jetzt in der Tabelle pro Etikett änderbar. Mit „+1“ im Spaltenkopf fortführen.`]], "print");
 }
 const posOf = it => it.position === "left" || it.position === "right" ? it.position : (!it.position && it.type === "number" ? "left" : "center");
 const POSNAME = { left: "links", center: "Mitte", right: "rechts" };
@@ -726,6 +787,7 @@ function itemHTML(it, i) {
   return `<div class="item ${i === selected ? "sel" : ""} ${i === openItem ? "open" : ""}" data-idx="${i}">
     <div class="item-head" data-toggle><span class="ic">${ICONS[it.type] || "?"}</span><b>${NAMES[it.type] || it.type}${summary(it)}</b>
       ${seriesOn() && scope !== "all" ? `<button class="btn ghost small" data-act="all" title="Dieses Element so wie hier auf alle Etiketten der Serie übertragen">⇉ alle</button>` : ""}
+      ${seriesOn() && CONTENT_FIELD[it.type] ? `<button class="btn ghost small" data-act="perlabel" title="Inhalt als eigene Tabellenspalte – dann pro Etikett änderbar">pro Etikett</button>` : ""}
       <button class="btn ghost small" data-act="std" title="Einstellungen dieses Elements (Schrift, Größe, Stil …) als Standard für neue ${NAMES[it.type] || "Elemente"}-Elemente">als Standard</button>
       <button class="btn ghost small" data-act="dup" title="duplizieren">⧉</button>
       <button class="btn ghost small" data-act="del" title="entfernen">✕</button></div>
@@ -755,9 +817,10 @@ function renderContext() {
         <button data-scope="one" class="${scope === "one" ? "on" : ""}">Nur Nr. ${Math.min(curNo, rows.length) || 1}</button>
       </div></div>
     <div style="font-weight:500">${hint}</div>
-    ${scope !== "all" ? `<div class="row"><button class="btn small" id="scope-reset">Diese wieder wie die Vorlage</button></div>` : ""}
+    ${scope !== "all" ? `<div class="row"><button class="btn small soft" id="scope-all">Diese Gestaltung für alle übernehmen</button><button class="btn small" id="scope-reset">Diese wieder wie die Vorlage</button></div>` : ""}
   </div>`;
   $$("#scope-seg [data-scope]").forEach(b => b.onclick = () => setScope(b.dataset.scope, showIdx));
+  const sa = $("#scope-all"); if (sa) sa.onclick = designForAll;
   const rs = $("#scope-reset");
   if (rs) rs.onclick = () => {
     const rowsT = scope === "one" ? [rows[editing]] : selRows().map(x => x[0]);
@@ -802,6 +865,7 @@ function renderItems() {
     });
     $$("[data-act]", card).forEach(b => b.addEventListener("click", e => {
       e.stopPropagation(); const a = b.dataset.act;
+      if (a === "perlabel") { perLabel(it); return; }
       if (a === "std") {
         const name = NAMES[it.type] || it.type;
         if (!confirm(`Einstellungen dieses Elements als Standard für neue „${name}“-Elemente speichern?\n\nInhalte (Text, QR-Inhalt …) werden nicht übernommen.`)) return;
@@ -1011,7 +1075,8 @@ function renderSeries() {
   $("#series-count").textContent = `${rows.length} Zeile${rows.length === 1 ? "" : "n"} · ${sel} ausgewählt`;
   const g = $("#sgrid");
   g.style.setProperty("--cols", `20px 22px 84px minmax(56px, .55fr) ${cs.map(c => c === "icon" ? "minmax(130px, .9fr)" : "minmax(64px, 1fr)").join(" ")} 132px`);
-  const head = `<div class="srow head"><span></span><span>#</span><span>Vorschau</span><span class="colhead"><code>{n}</code></span>${cs.map(c => `<span class="colhead"><code>{${esc(c)}}</code></span>`).join("")}<span></span></div>`;
+  const fillBtns = c => `<button class="btn ghost small fillb" data-fill="${esc(c)}:inc" title="ab markierter Zeile nach unten hochzählen (+1)">+1↓</button><button class="btn ghost small fillb" data-fill="${esc(c)}:copy" title="Wert der markierten Zeile nach unten übernehmen">=↓</button>`;
+  const head = `<div class="srow head"><span></span><span>#</span><span>Vorschau</span><span class="colhead"><code>{n}</code>${fillBtns("n")}</span>${cs.map(c => `<span class="colhead"><code>{${esc(c)}}</code>${fillBtns(c)}</span>`).join("")}<span></span></div>`;
   const inScope = i => scope === "one" ? i === editing : scope === "sel" ? rows[i].on !== false : false;
   g.innerHTML = head + rows.map((r, i) => `<div class="srow body ${i === showIdx ? "on" : ""} ${inScope(i) ? "editing" : ""} ${r.on === false ? "off" : ""}" data-r="${i}">
       <input type="checkbox" data-on="${i}" ${r.on !== false ? "checked" : ""} title="drucken">
@@ -1040,6 +1105,9 @@ function renderSeries() {
     const n = rows.filter(r => r.on !== false).length;
     $("#series-count").textContent = `${rows.length} Zeilen · ${n} ausgewählt`; $("#serie-badge").textContent = n;
     changed();
+  }));
+  $$("[data-fill]", g).forEach(b => b.addEventListener("click", e => {
+    e.stopPropagation(); const [c, mode] = b.dataset.fill.split(":"); fillColumn(c, mode);
   }));
   $$("[data-cell]", g).forEach(inp => {
     const [ri, key] = inp.dataset.cell.split(":"), i = +ri;
@@ -1180,7 +1248,27 @@ function bindGlobals() {
   swatchRow($("#tape-colors"), TAPE_COLORS, "preview_tape");
   swatchRow($("#ink-colors"), INK_COLORS, "preview_ink");
 }
+const BASE_TAPES = [["auto", "Auto", "", ""], ["#ffffff", "weiß", "#ffffff", "#111111"], ["#1d1d1d", "schwarz (weiße Schrift)", "#1d1d1d", "#ffffff"],
+  ["#d6403a", "rot", "#d6403a", "#111111"], ["#f6d23c", "gelb", "#f6d23c", "#111111"], ["#2f6fd0", "blau", "#2f6fd0", "#111111"], ["#3fa45b", "grün", "#3fa45b", "#111111"]];
+function bindPreviewBar() {
+  $("#pv-tape").innerHTML = `<option value="auto">Auto</option>` + CFG.tapes.map(t => `<option value="${t}">${String(t).replace(".", ",")} mm</option>`).join("");
+  $("#pv-tape").addEventListener("change", e => { state.tape = e.target.value === "auto" ? "auto" : +e.target.value; syncGlobals(); changed(); });
+  $("#pv-len").addEventListener("input", e => { state.length_mm = +e.target.value || 0; syncGlobals(); changed(); });
+  $("#pv-colors").innerHTML = BASE_TAPES.map(([k, n, bg, ink]) => k === "auto"
+    ? `<button class="auto" data-pv="auto" title="vom Drucker gemeldet">Auto</button>`
+    : `<button data-pv="${k}" title="${n}" style="background:${bg};color:${ink}">A</button>`).join("");
+  $$("#pv-colors [data-pv]").forEach(b => b.addEventListener("click", () => {
+    const t = BASE_TAPES.find(x => x[0] === b.dataset.pv);
+    state.preview_tape = t[0] === "auto" ? "auto" : t[2]; state.preview_ink = t[0] === "auto" ? "auto" : t[3];
+    syncGlobals(); drawPreview(); store.set("ptouch-studio-v2", state);
+  }));
+}
 function syncGlobals() {
+  if ($("#pv-tape") && $("#pv-tape").options.length) {
+    $("#pv-tape").value = String(state.tape ?? "auto");
+    if (document.activeElement !== $("#pv-len")) $("#pv-len").value = +state.length_mm ? state.length_mm : "";
+    $$("#pv-colors [data-pv]").forEach(b => b.classList.toggle("on", b.dataset.pv === (state.preview_tape || "auto")));
+  }
   $$("[data-k]").forEach(el => { const v = state[el.dataset.k]; if (el.type === "checkbox") el.checked = !!v; else if (document.activeElement !== el) el.value = v ?? ""; });
   $$("[data-len]").forEach(b => b.classList.toggle("soft", +b.dataset.len === +state.length_mm));
   $$("#tape-colors button").forEach(b => b.classList.toggle("on", b.dataset.c === (state.preview_tape || "auto")));
@@ -1603,7 +1691,7 @@ applyTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light")
 // ---------- Start ----------
 (async function init() {
   CFG = await api("/api/config");
-  bindGlobals();
+  bindGlobals(); bindPreviewBar();
   const saved = store.get("ptouch-studio-v2") || store.get("ptouch-studio-spec");
   loadSpec(saved || Object.assign(clone(CFG.defaults), { items: [Object.assign(NEW.text(), { text: "Hallo" })] }));
   for (const it of state.items) if (it.type === "symbol" && !it.src) await updateSymbol(it);

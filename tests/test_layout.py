@@ -245,3 +245,10 @@ def test_pick_default_font_prefers_regular():
     assert pick_default_font(["SRHHeadline Bd", "SRHHeadline Rg"]) == "SRHHeadline Rg"
     assert pick_default_font(["SRHHead-Bold", "SRHHead-Regular"]) == "SRHHead-Regular"
     assert pick_default_font(["Arial"]) == ""
+
+
+def test_shrink_warnings_are_merged():
+    spec = {"length_mm": 40, "items": [{"type": "text", "text": "{n} sehr langer Text"}],
+            "series": {"mode": "on", "rows": [{"value": v} for v in ("1", "22", "333")]}}
+    w = layout.render_all(spec, 24)[1]
+    assert len([m for m in w if "verkleinert" in m]) == 1
