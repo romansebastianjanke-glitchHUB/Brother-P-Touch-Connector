@@ -151,6 +151,27 @@ def _ok(ret) -> bool:
     return int(ret) == 0
 
 
+# häufige macOS-Fehlercodes (IOReturn) beim Öffnen der Bluetooth-Verbindung
+_IORETURN = {
+    0x2BC: "Bluetooth-Verbindung abgelehnt",
+    0x2BE: "Bluetooth gerade ausgelastet",
+    0x2C0: "Drucker nicht gefunden",
+    0x2C5: "Drucker wird von einem anderen Programm benutzt",
+    0x2CD: "Verbindung nicht offen",
+    0x2D5: "Drucker beschäftigt",
+    0x2D6: "Drucker antwortet nicht (Zeitüberschreitung)",
+    0x2ED: "Drucker antwortet nicht",
+}
+
+
+def bt_error_text(ret) -> str:
+    code = int(ret) & 0xFFFFFFFF
+    what = _IORETURN.get(code & 0xFFF, "Bluetooth-Fehler")
+    return (f"{what} (Code {hex(code)}). Bitte prüfen: Drucker eingeschaltet (nicht im Ruhemodus)? "
+            "Nicht gleichzeitig mit Handy/iPad (Brother-App) verbunden? Läuft kein zweites Studio bzw. "
+            "„Etikett drucken“? Sonst Drucker aus- und wieder einschalten und erneut drucken.")
+
+
 def paired_devices() -> list[tuple[str, str]]:
     """(Name, Adresse) aller gekoppelten Bluetooth-Geräte."""
     import IOBluetooth
@@ -215,20 +236,33 @@ class RfcommPrinter(Printer):
             raise OSError("Kein gekoppeltes Bluetooth-Gerät mit 'P710' im Namen gefunden")
         log(f"  Gerät: {self.dev.name()} ({self.dev.addressString()})")
 
-        if not self.dev.isConnected():
-            ret = self.dev.openConnection()
-            log(f"  Basisverbindung: {'ok' if _ok(ret) else f'Fehler {int(ret)}'}")
-
         self.inbox = bytearray()
         self.delegate = _make_delegate(self.inbox, log)
-        # Der PT-P710BT nutzt Kanal 1; die Dienstabfrage nur als Rückfall
-        ret = self._open_channel(channel_id or 1)
-        if not _ok(ret) and channel_id is None:
-            sdp = self._sdp_channel(IOBluetooth)
-            if sdp != 1:
-                ret = self._open_channel(sdp)
+        self.channel = None
+        ret = 0
+        # Mehrere Versuche: eine gerade erst geschlossene oder hängende Verbindung
+        # (z. B. nach dem vorigen Druck) wird abgebaut und neu aufgebaut.
+        for attempt in range(1, 4):
+            if not self.dev.isConnected():
+                cret = self.dev.openConnection()
+                log(f"  Basisverbindung: {'ok' if _ok(cret) else f'Fehler {hex(int(cret) & 0xFFFFFFFF)}'}")
+            # Der PT-P710BT nutzt Kanal 1; die Dienstabfrage nur als Rückfall
+            ret = self._open_channel(channel_id or 1)
+            if not _ok(ret) and channel_id is None and attempt == 2:
+                sdp = self._sdp_channel(IOBluetooth)
+                if sdp != 1:
+                    ret = self._open_channel(sdp)
+            if _ok(ret) and self.channel is not None:
+                break
+            log(f"  Versuch {attempt} fehlgeschlagen ({hex(int(ret) & 0xFFFFFFFF)}) – baue die Verbindung neu auf …")
+            try:
+                if self.dev.isConnected():
+                    self.dev.closeConnection()
+            except Exception:  # noqa: BLE001
+                pass
+            _run_loop(1.5 * attempt)
         if not _ok(ret) or self.channel is None:
-            raise OSError(f"RFCOMM-Kanal ließ sich nicht öffnen (Fehler {int(ret)})")
+            raise OSError(bt_error_text(ret))
         self.mtu = max(1, min(int(self.channel.getMTU() or 127), 1000))
         _run_loop(settle)
 
@@ -279,7 +313,9 @@ class RfcommPrinter(Printer):
         try:
             if getattr(self, "channel", None) is not None:
                 self.channel.closeChannel()
-                _run_loop(0.2)
+                # macOS braucht einen Moment, bis der Kanal wirklich frei ist –
+                # sonst scheitert das nächste Öffnen mit „Verbindung abgelehnt“
+                _run_loop(0.8)
         except Exception:
             pass
 
